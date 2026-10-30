@@ -37,6 +37,7 @@ export default function ReportPage() {
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [tried, setTried] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
@@ -74,6 +75,10 @@ export default function ReportPage() {
   useEffect(() => {
     if (cities.length === 1) setCityId(cities[0].id);
   }, [cities]);
+
+  useEffect(() => {
+    readGps();
+  }, []);
 
   const cityAreas = useMemo(
     () => areas.filter((area) => area.city_id === cityId && area.name.toLowerCase().includes(areaQuery.toLowerCase())),
@@ -120,14 +125,30 @@ export default function ReportPage() {
 
   async function addFiles(list: FileList | null, source: "camera" | "gallery") {
     if (!list?.length) return;
+    if (!fix) readGps();
     const room = 10 - photos.filter((item) => item.media !== "video").length;
     if (room <= 0) {
       setError("You can attach up to 10 photos.");
       return;
     }
     const next: PreparedPhoto[] = [];
-    for (const file of Array.from(list).slice(0, room)) {
-      next.push(await preparePhoto(file, source));
+    for (const raw of Array.from(list).slice(0, room)) {
+      const file = new File([raw], raw.name, { type: raw.type, lastModified: Date.now() });
+      try {
+        next.push(await preparePhoto(file, source));
+      } catch {
+        next.push({
+          id: crypto.randomUUID(),
+          source,
+          media: "photo",
+          original: file,
+          stamped: file,
+          capturedAt: new Date().toISOString(),
+          lat: null,
+          lng: null,
+          locationSource: null,
+        });
+      }
     }
     setPhotos((current) => [...current, ...next]);
     const withGps = next.find((photo) => photo.lat != null && photo.lng != null);
@@ -170,14 +191,15 @@ export default function ReportPage() {
   }
 
   const usingOther = areaId === "__other__";
-  const ready =
-    photos.some((item) => item.media !== "video") &&
-    cityId &&
-    categoryId &&
-    description.trim() &&
-    title.trim() &&
-    fix &&
-    ((areaId && !usingOther) || otherArea.trim());
+  const hasPhoto = photos.some((item) => item.media !== "video");
+  const hasArea = Boolean((areaId && !usingOther) || otherArea.trim());
+  const missingDetails = (category?.detail_fields ?? []).filter((field) => !(details[field.key] ?? "").trim());
+  const ready = Boolean(hasPhoto && cityId && categoryId && description.trim() && title.trim() && fix && hasArea && missingDetails.length === 0);
+
+  function fieldWarning(show: boolean, text: string) {
+    if (!tried || !show) return null;
+    return <p className="mt-1 text-sm" style={{ color: "#9d2c2c" }}>{text}</p>;
+  }
 
   async function submit() {
     if (!ready || !fix) return;
@@ -212,36 +234,44 @@ export default function ReportPage() {
         capturedAt: photo.capturedAt,
       })),
     };
-    await enqueue(item);
+    try {
+      await enqueue(item);
+    } catch {
+      setPending(false);
+      setError("This phone could not save the report. Free some space and try again.");
+      return;
+    }
     if (areaId && !usingOther) await cachePut("last-area", areaId);
     const result = await flushQueue();
     setPending(false);
     if (result.failed > 0 && result.uploaded === 0) {
-      router.push("/field");
+      setError(result.error || "Saved on this phone, but the upload did not finish. Open Home and leave the app online so it can retry.");
       return;
     }
     router.push("/field");
   }
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="min-w-0 max-w-full space-y-4 overflow-x-clip pb-4">
       <h1 className="font-display text-4xl text-pine">New report</h1>
+      <p className="field-label">Photo <span style={{ color: "#9d2c2c" }}>*</span></p>
       <p className="text-sm text-ink-soft">{photoCount} of 10 photos. You can add at least 5, and one short video up to 5 MB.</p>
       <div className="grid grid-cols-2 gap-3">
-        <label className="panel flex min-h-24 items-center justify-center text-center">
+        <label className="panel relative flex min-h-24 items-center justify-center text-center">
           Take photo
-          <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(e) => { addFiles(e.target.files, "camera"); e.target.value = ""; }} />
+          <input className="absolute inset-0 cursor-pointer opacity-0" type="file" accept="image/*" capture="environment" onChange={(e) => { addFiles(e.target.files, "camera"); e.target.value = ""; }} />
         </label>
-        <label className="panel flex min-h-24 items-center justify-center text-center">
+        <label className="panel relative flex min-h-24 items-center justify-center text-center">
           Choose from gallery
-          <input className="sr-only" type="file" accept="image/*" multiple onChange={(e) => { addFiles(e.target.files, "gallery"); e.target.value = ""; }} />
+          <input className="absolute inset-0 cursor-pointer opacity-0" type="file" accept="image/*" multiple onChange={(e) => { addFiles(e.target.files, "gallery"); e.target.value = ""; }} />
         </label>
       </div>
+      {fieldWarning(!hasPhoto, "Add at least one photo.")}
       <label className="panel flex min-h-16 items-center justify-center text-center">
         Add short video
         <input className="sr-only" type="file" accept="video/mp4,video/quicktime,video/webm" onChange={(e) => { addVideo(e.target.files?.[0]); e.target.value = ""; }} />
       </label>
-      <div className="flex gap-2 overflow-x-auto">
+      <div className="flex max-w-full gap-2 overflow-x-auto">
         {photos.map((photo) => (
           <div key={photo.id} className="relative">
             {photo.media === "video" ? (
@@ -263,6 +293,7 @@ export default function ReportPage() {
           <button className="mt-3 underline" type="button" onClick={readGps}>Try again</button>
         </div>
       ) : null}
+      <p className="field-label">Location <span style={{ color: "#9d2c2c" }}>*</span></p>
       <IssueMap
         height={180}
         center={fix ? [fix.lng, fix.lat] : [73.8567, 18.5204]}
@@ -271,6 +302,7 @@ export default function ReportPage() {
         onPin={(lng, lat) => setFix({ lat, lng, accuracy: fix?.accuracy ?? null, source: "manual_pin" })}
       />
       <p className="text-sm text-ink-soft">{gpsNote || "Pin shows where this issue is."}</p>
+      {fieldWarning(!fix, "Allow location or tap the map to drop a pin.")}
       {fix && fix.accuracy != null && fix.accuracy > 50 ? (
         <button className="text-sm text-signal" type="button" onClick={() => setGpsNote(`Using ±${Math.round(fix.accuracy ?? 0)} m anyway`)}>
           Proceed anyway
@@ -278,25 +310,28 @@ export default function ReportPage() {
       ) : null}
 
       <label className="block">
-        <span className="field-label">City</span>
+        <span className="field-label">City <span style={{ color: "#9d2c2c" }}>*</span></span>
         <select className="field-input" value={cityId} onChange={(e) => { setCityId(e.target.value); setAreaId(""); }}>
           <option value="">Select</option>
           {cities.map((city) => <option key={city.id} value={city.id}>{city.name}</option>)}
         </select>
+        {fieldWarning(!cityId, "Choose a city.")}
       </label>
       <label className="block">
-        <span className="field-label">Area</span>
+        <span className="field-label">Area <span style={{ color: "#9d2c2c" }}>*</span></span>
         <input className="field-input" placeholder="Search, try kot" value={areaQuery} onChange={(e) => setAreaQuery(e.target.value)} />
         <select className="field-input mt-2" value={areaId} onChange={(e) => setAreaId(e.target.value)}>
           <option value="">Select</option>
           {cityAreas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
           <option value="__other__">Other – not in list</option>
         </select>
+        {fieldWarning(!hasArea && !usingOther, "Choose an area.")}
       </label>
       {usingOther ? (
         <label className="block">
-          <span className="field-label">Area name</span>
+          <span className="field-label">Area name <span style={{ color: "#9d2c2c" }}>*</span></span>
           <input className="field-input" value={otherArea} onChange={(e) => setOtherArea(e.target.value)} />
+          {fieldWarning(!otherArea.trim(), "Enter the area name.")}
         </label>
       ) : null}
       <label className="block">
@@ -307,7 +342,7 @@ export default function ReportPage() {
         </select>
       </label>
       <div>
-        <p className="field-label">Category</p>
+        <p className="field-label">Category <span style={{ color: "#9d2c2c" }}>*</span></p>
         <div className="grid grid-cols-2 gap-2">
           {categories.map((item) => (
             <button key={item.id} type="button" className={`rounded-xl border px-3 py-3 text-left text-sm ${categoryId === item.id ? "border-signal bg-signal" : "border-line bg-paper-2"}`} style={{ color: categoryId === item.id ? "#fffaf3" : "#1c1915" }} onClick={() => setCategoryId(item.id)}>
@@ -315,6 +350,7 @@ export default function ReportPage() {
             </button>
           ))}
         </div>
+        {fieldWarning(!categoryId, "Choose a category.")}
       </div>
       <div>
         <p className="field-label">Severity — your judgement</p>
@@ -327,24 +363,27 @@ export default function ReportPage() {
         </div>
       </div>
       <label className="block">
-        <span className="field-label">Title</span>
+        <span className="field-label">Title <span style={{ color: "#9d2c2c" }}>*</span></span>
         <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        {fieldWarning(!title.trim(), "Add a title.")}
       </label>
       <label className="block">
-        <span className="field-label">Description</span>
+        <span className="field-label">Description <span style={{ color: "#9d2c2c" }}>*</span></span>
         <textarea className="field-input min-h-28" value={description} onChange={(e) => setDescription(e.target.value)} />
+        {fieldWarning(!description.trim(), "Add a description.")}
       </label>
       {category?.detail_fields?.map((field) => (
         <label key={field.key} className="block">
-          <span className="field-label">{field.label}</span>
+          <span className="field-label">{field.label} <span style={{ color: "#9d2c2c" }}>*</span></span>
           {field.type === "select" ? (
             <select className="field-input" value={details[field.key] ?? ""} onChange={(e) => setDetails({ ...details, [field.key]: e.target.value })}>
-              <option value="">Optional</option>
+              <option value="">Select</option>
               {field.options?.map((option) => <option key={option}>{option}</option>)}
             </select>
           ) : (
             <input className="field-input" value={details[field.key] ?? ""} onChange={(e) => setDetails({ ...details, [field.key]: e.target.value })} />
           )}
+          {fieldWarning(!(details[field.key] ?? "").trim(), `${field.label} is required.`)}
         </label>
       ))}
       <label className="block">
@@ -356,7 +395,20 @@ export default function ReportPage() {
         <input className="field-input" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
       </label>
       {error ? <p className="text-sm text-critical">{error}</p> : null}
-      <button className="w-full rounded-2xl bg-signal py-4 text-lg text-signal-ink disabled:opacity-40" type="button" disabled={!ready || pending} onClick={submit}>
+      <button
+        className="w-full rounded-2xl bg-signal py-4 text-lg"
+        type="button"
+        disabled={pending}
+        style={{ color: "#fffaf3" }}
+        onClick={() => {
+          if (!ready) {
+            setTried(true);
+            setError("");
+            return;
+          }
+          submit();
+        }}
+      >
         {pending ? "Saving…" : "Submit"}
       </button>
     </div>

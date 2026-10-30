@@ -26,7 +26,7 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isAuthPage = path === "/login" || path === "/password";
+  const isAuthPage = path === "/login" || path === "/password" || path === "/reset-password";
   const isPublic = path.startsWith("/show") || path === "/" || isAuthPage;
 
   if (!user && (path.startsWith("/field") || path.startsWith("/admin") || path.startsWith("/api/admin"))) {

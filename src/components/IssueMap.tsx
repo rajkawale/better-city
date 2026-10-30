@@ -138,7 +138,7 @@ export function IssueMap({
     }
   }, [pin]);
 
-  return <div ref={ref} style={{ height }} className="w-full overflow-hidden rounded-2xl border border-line" />;
+  return <div ref={ref} style={{ height, width: "100%", maxWidth: "100%" }} className="max-w-full overflow-hidden rounded-2xl border border-line" />;
 }
 
 export function severityColor(severity: string) {

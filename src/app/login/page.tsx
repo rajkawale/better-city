@@ -16,7 +16,27 @@ function LoginForm() {
   );
   const [pending, setPending] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [sent, setSent] = useState(params.get("sent") === "1");
   const asked = params.get("next");
+
+  async function sendReset() {
+    if (!email) {
+      setError("Enter your email first.");
+      return;
+    }
+    setPending(true);
+    setError("");
+    const supabase = createClient();
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setPending(false);
+    if (resetError) {
+      setError(resetError.message);
+      return;
+    }
+    setSent(true);
+  }
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -60,18 +80,34 @@ function LoginForm() {
         <span className="field-label">Email</span>
         <input className="field-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
       </label>
-      <label className="block">
-        <span className="field-label">Password</span>
-        <input className="field-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      </label>
+      {forgot ? null : (
+        <label className="block">
+          <span className="field-label">Password</span>
+          <input className="field-input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </label>
+      )}
       {error ? <p className="text-sm text-critical">{error}</p> : null}
-      <button className="w-full rounded-xl bg-signal px-4 py-3 text-signal-ink" disabled={pending} type="submit">
-        {pending ? "Signing in…" : "Sign in"}
+      {sent ? <p className="text-sm text-pine">Check your email for a reset link. Open the newest one.</p> : null}
+      {forgot ? (
+        <button className="w-full rounded-xl bg-signal px-4 py-3" disabled={pending} type="button" onClick={sendReset} style={{ color: "#fffaf3" }}>
+          {pending ? "Sending…" : "Send reset link"}
+        </button>
+      ) : (
+        <button className="w-full rounded-xl bg-signal px-4 py-3 text-signal-ink" disabled={pending} type="submit">
+          {pending ? "Signing in…" : "Sign in"}
+        </button>
+      )}
+      <button
+        className="w-full text-sm text-pine underline"
+        type="button"
+        onClick={() => {
+          setForgot((open) => !open);
+          setError("");
+          setSent(false);
+        }}
+      >
+        {forgot ? "Back to sign in" : "Forgot password?"}
       </button>
-      <button className="w-full text-sm text-ink-soft" type="button" onClick={() => setForgot(true)}>
-        Forgot password?
-      </button>
-      {forgot ? <p className="text-sm text-pine">Contact your admin to reset it.</p> : null}
     </form>
   );
 }

@@ -79,13 +79,15 @@ export async function flushQueue() {
   const items = await listQueue();
   let uploaded = 0;
   let failed = 0;
+  let error = "";
   for (const item of items) {
     try {
       await uploadOne(item);
       uploaded += 1;
-    } catch {
+    } catch (caught) {
       failed += 1;
+      error = caught instanceof Error ? caught.message : "Upload failed";
     }
   }
-  return { uploaded, failed };
+  return { uploaded, failed, error };
 }

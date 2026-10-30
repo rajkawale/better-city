@@ -42,7 +42,7 @@ export default function FieldLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="mx-auto min-h-full max-w-lg pb-24">
+    <div className="mx-auto w-full min-w-0 max-w-lg overflow-x-clip pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
       <header className="flex items-center justify-between px-4 py-4">
         <div>
           <p className="text-[11px] uppercase tracking-[0.2em] text-signal">Executive</p>
@@ -59,8 +59,9 @@ export default function FieldLayout({ children }: { children: React.ReactNode })
           </button>
         </div>
       </header>
-      <div className="px-4">{children}</div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-lg border-t border-line bg-paper-2/95 px-4 py-2 backdrop-blur">
+      <div className="min-w-0 px-4">{children}</div>
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-paper-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="mx-auto flex w-full max-w-lg px-4 pt-2">
         {[
           ["/field", "Home"],
           ["/field/report", "Report"],
@@ -74,6 +75,7 @@ export default function FieldLayout({ children }: { children: React.ReactNode })
             {label}
           </Link>
         ))}
+        </div>
       </nav>
     </div>
   );

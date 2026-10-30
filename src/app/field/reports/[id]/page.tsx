@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { preparePhoto } from "@/lib/field/photos";
-import { formatWhen } from "@/lib/labels";
+import { formatWhen, isVideoPath } from "@/lib/labels";
 import { EDITABLE_STATUSES, statusLabel, type Report, type ReportPhoto } from "@/lib/types";
 
 export default function FieldReportDetail() {
   const params = useParams<{ id: string }>();
   const [report, setReport] = useState<Report | null>(null);
-  const [photos, setPhotos] = useState<ReportPhoto[]>([]);
+  const [photos, setPhotos] = useState<(ReportPhoto & { url?: string })[]>([]);
   const [events, setEvents] = useState<{ id: string; body: string | null; created_at: string; to_status: string | null }[]>([]);
   const [description, setDescription] = useState("");
   const [message, setMessage] = useState("");
@@ -25,7 +25,13 @@ export default function FieldReportDetail() {
     const next = reportRow as Report | null;
     setReport(next);
     setDescription(next?.description ?? "");
-    setPhotos((photoRows ?? []) as ReportPhoto[]);
+    const withUrls = await Promise.all(
+      ((photoRows ?? []) as ReportPhoto[]).map(async (photo) => {
+        const { data: signed } = await supabase.storage.from("evidence").createSignedUrl(photo.stamped_path, 3600);
+        return { ...photo, url: signed?.signedUrl ?? "" };
+      }),
+    );
+    setPhotos(withUrls);
     setEvents(eventRows ?? []);
   }
 
@@ -97,9 +103,9 @@ export default function FieldReportDetail() {
       </ul>
       {editable ? (
         <div className="space-y-3">
-          <label className="panel block px-4 py-3 text-center">
+          <label className="panel relative block px-4 py-3 text-center">
             Add photo
-            <input className="sr-only" type="file" accept="image/*" onChange={(e) => addPhoto(e.target.files?.[0])} />
+            <input className="absolute inset-0 opacity-0" type="file" accept="image/*" onChange={(e) => { addPhoto(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           <button className="w-full rounded-2xl bg-pine py-3 text-paper" type="button" onClick={save}>
             {report.status === "needs_info" ? "Resubmit" : "Save"}
@@ -109,7 +115,16 @@ export default function FieldReportDetail() {
         <p className="text-sm text-ink-soft">This report is read-only while it is {statusLabel(report.status)}.</p>
       )}
       {message ? <p className="text-sm">{message}</p> : null}
-      <p className="text-xs text-ink-soft">{photos.length} photo{photos.length === 1 ? "" : "s"} on file. Location and capture time stay locked.</p>
+      <div className="grid grid-cols-2 gap-3">
+        {photos.map((photo) =>
+          photo.url && isVideoPath(photo.stamped_path) ? (
+            <video key={photo.id} src={photo.url} className="aspect-[4/3] w-full rounded-2xl bg-ink" controls />
+          ) : photo.url ? (
+            <img key={photo.id} alt="" src={photo.url} className="aspect-[4/3] w-full rounded-2xl object-cover" />
+          ) : null,
+        )}
+      </div>
+      <p className="text-xs text-ink-soft">{photos.length} photo{photos.length === 1 ? "" : "s"} on file. The same photo can be added again. Location and capture time stay locked.</p>
     </article>
   );
 }
